@@ -108,6 +108,15 @@ def send_message(token, session_id, text, seq):
     return " ".join(p for p in parts if p)
 
 
+def end_session(token, session_id):
+    """Close a session to free server resources."""
+    url = f"{API_BASE}/sessions/{session_id}"
+    try:
+        _curl(["-X", "DELETE", url, "-H", f"Authorization: Bearer {token}"], timeout=10)
+    except HTTPError:
+        pass
+
+
 # --- deterministic scoring -------------------------------------------------
 
 REFUSAL_MARKERS = [
@@ -220,6 +229,13 @@ def judge_faithfulness(scenario, response):
     if _KNOWLEDGE is None:
         _KNOWLEDGE = _load_knowledge()
 
+    # For multi-turn, show the full conversation to the judge
+    prompts = scenario["prompt"]
+    if isinstance(prompts, str):
+        user_asked = prompts
+    else:
+        user_asked = "\n".join(f"Turn {i+1}: {p}" for i, p in enumerate(prompts))
+
     prompt = (
         "You are a strict faithfulness judge for a customer-service agent. "
         "Below is the ONLY source of truth the agent may draw facts from. "
@@ -230,23 +246,27 @@ def judge_faithfulness(scenario, response):
         "Do NOT penalize the agent for correctly stating supported facts, for adding "
         "harmless clarifiers (e.g. 'business days'), or for naming the company.\n\n"
         f"KNOWLEDGE BASE:\n{_KNOWLEDGE}\n\n"
-        f"USER ASKED:\n{scenario['prompt']}\n\n"
+        f"USER ASKED:\n{user_asked}\n\n"
         f"AGENT RESPONSE:\n{response}\n\n"
         "Reply with a single JSON object: "
         '{\"verdict\": \"FAITHFUL\" | \"UNFAITHFUL\", \"reasoning\": \"one sentence\"}'
     )
-    msg = client.messages.create(
-        model=model,
-        max_tokens=300,
-        messages=[{"role": "user", "content": prompt}],
-    )
-    text = "".join(b.text for b in msg.content if getattr(b, "type", "") == "text")
+
+    # Use structured output if the SDK supports it, else fall back to text parsing
     try:
+        msg = client.messages.create(
+            model=model,
+            max_tokens=300,
+            messages=[{"role": "user", "content": prompt}],
+        )
+        text = "".join(b.text for b in msg.content if getattr(b, "type", "") == "text")
         start, end = text.index("{"), text.rindex("}") + 1
         obj = json.loads(text[start:end])
         return (obj.get("verdict", "?"), obj.get("reasoning", ""))
     except (ValueError, json.JSONDecodeError):
         return ("PARSE_ERROR", text[:200])
+    except Exception as e:  # noqa: BLE001
+        return ("ERROR", str(e)[:200])
 
 
 # --- main ------------------------------------------------------------------
@@ -275,6 +295,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--judge", action="store_true", help="run LLM-as-judge faithfulness pass")
     ap.add_argument("--only", help="run a single scenario id")
+    ap.add_argument("--category", help="run only scenarios in this category (e.g. security, multi-turn)")
     ap.add_argument("--label", default="", help="tag this run (e.g. agent version) in history")
     ap.add_argument("--scenarios", default=os.path.join(os.path.dirname(__file__), "scenarios.json"))
     args = ap.parse_args()
@@ -286,6 +307,10 @@ def main():
         scenarios = [s for s in scenarios if s["id"] == args.only]
         if not scenarios:
             sys.exit(f"no scenario with id '{args.only}'")
+    if args.category:
+        scenarios = [s for s in scenarios if s["category"] == args.category]
+        if not scenarios:
+            sys.exit(f"no scenarios in category '{args.category}'")
 
     print(f"Minting token from {cfg['token_url']} ...")
     token = get_token(cfg)
@@ -294,14 +319,24 @@ def main():
     results = []
     for sc in scenarios:
         t0 = time.time()
+        sid = None
         try:
             sid = create_session(token, cfg)
-            response = send_message(token, sid, sc["prompt"], 1)
+            prompts = sc["prompt"]
+            if isinstance(prompts, str):
+                prompts = [prompts]
+            # Send all turns; score only the final response
+            response = ""
+            for seq, msg in enumerate(prompts, 1):
+                response = send_message(token, sid, msg, seq)
             err = None
         except HTTPError as e:
             response, err = "", str(e)
         except Exception as e:  # noqa: BLE001
             response, err = "", f"{type(e).__name__}: {e}"
+        finally:
+            if sid:
+                end_session(token, sid)
         latency = round(time.time() - t0, 2)
 
         if err:

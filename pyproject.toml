@@ -1,0 +1,12 @@
+[project]
+name = "nto-agentforce-eval"
+version = "1.0.0"
+description = "Faithfulness & accuracy eval suite for the NTO Customer Support Agentforce agent"
+requires-python = ">=3.9"
+
+[project.optional-dependencies]
+judge = ["anthropic>=0.40.0"]
+
+[project.scripts]
+nto-eval = "run_eval:main"
+nto-dashboard = "dashboard:build"

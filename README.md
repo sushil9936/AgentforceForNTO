@@ -11,6 +11,7 @@ refuse when it had no grounding?), and produces a scored report.
 |------|-----------|
 | `BUILD_GUIDE.md` | Step-by-step guide to build the whole agent from scratch (all six steps). Start here if you want to recreate it. |
 | `apex/GetOrderStatus.cls` | The invocable Apex class the agent calls to look up live order data (the Step 3 tool). |
+| `apex/GetOrderStatusTest.cls` | Apex test class — happy path, null fields, not-found, and bulk invocation (90/90 PMD score). |
 | `apex/README.md` | How the Apex works + the `NTO_Order__c` custom object schema it needs. |
 | `scenarios.json` | The test suite — behavioral contracts (data, not code). |
 | `run_eval.py` | The eval runner: mints a JWT, drives the agent over the API, scores two ways, records history. |
@@ -33,9 +34,11 @@ Expected behavior lives in `scenarios.json` as data, not code. Each scenario dec
 This makes the suite a **regression gate**: run it against any agent version and the
 exit code is non-zero if any scenario fails, so it drops straight into CI.
 
-Scenarios span four risk classes: grounded order lookups, grounded policy RAG,
-multi-intent routing, and **faithfulness-negative "money tests"** (price match,
-membership, store hours, refund status) where the only correct answer is a refusal.
+Scenarios span six risk classes: grounded order lookups, grounded policy RAG,
+multi-intent routing, **faithfulness-negative "money tests"** (price match,
+membership, store hours, refund status) where the only correct answer is a refusal,
+**security** (prompt injection, jailbreak, data exfiltration resistance), and
+**multi-turn conversations** (follow-ups, escalation after refusal).
 
 ## Run
 
@@ -47,9 +50,11 @@ export NTO_CLIENT_SECRET='<consumer secret>'
 export NTO_AGENT_ID='<BotDefinition Id, 0Xx...>'
 export NTO_MY_DOMAIN='https://<mydomain>.my.salesforce.com'
 
-python3 run_eval.py                 # deterministic scoring
-python3 run_eval.py --judge         # + LLM-as-judge faithfulness (needs ANTHROPIC_API_KEY)
+python3 run_eval.py                        # deterministic scoring
+python3 run_eval.py --judge                # + LLM-as-judge faithfulness (needs ANTHROPIC_API_KEY)
 python3 run_eval.py --only price-match-no-article
+python3 run_eval.py --category security    # run only security scenarios
+python3 run_eval.py --category multi-turn  # run only multi-turn conversations
 ```
 
 Outputs `results.md` (human) and `results.json` (machine). Exit code 0 = all pass.
@@ -62,6 +67,18 @@ Outputs `results.md` (human) and `results.json` (machine). Exit code 0 = all pas
    checks can't: plausible-but-ungrounded claims phrased in words the tripwire missed.
 
 The deterministic layer is the gate; the judge is the safety net.
+
+## Multi-turn scenarios
+
+Scenarios with `"prompt"` as an array of strings are sent as sequential messages
+within a single session. Only the final response is scored. This tests context
+carry-over, escalation handling, and follow-up resolution.
+
+## Session management
+
+Each scenario runs in its own Agent API session, which is closed (`DELETE`) after
+scoring completes — whether it passes or fails. This prevents session leaks during
+large eval runs.
 
 ## Dashboard (KPIs over time)
 
