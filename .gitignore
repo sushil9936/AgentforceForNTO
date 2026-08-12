@@ -1,0 +1,10 @@
+.env
+results.json
+results.md
+dashboard.html
+history.jsonl
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+*.obfuscated.*
