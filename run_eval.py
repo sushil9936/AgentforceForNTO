@@ -408,6 +408,20 @@ def compute_kpis(results, judged_run):
     }
 
 
+def scenario_rates(results):
+    """Map scenario id -> (passed_attempts, total_attempts) across repeated runs."""
+    rates = {}
+    for r in results:
+        passed, total = rates.get(r["id"], (0, 0))
+        rates[r["id"]] = (passed + (1 if r["passed"] else 0), total + 1)
+    return rates
+
+
+def flaky_ids(results):
+    """Scenario ids that passed some attempts but not all (sorted)."""
+    return sorted(sid for sid, (p, t) in scenario_rates(results).items() if 0 < p < t)
+
+
 def record_history(kpis, label, judged_run):
     """Append one summary line per run to history.jsonl (the dashboard data source).
     Timestamp comes from the OS clock via a tiny shell call, since this file avoids
