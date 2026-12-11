@@ -291,11 +291,61 @@ def load_cfg():
     return cfg
 
 
+def parse_repeat(value):
+    """argparse type for --repeat: a positive integer."""
+    try:
+        n = int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"--repeat must be an integer, got {value!r}")
+    if n < 1:
+        raise argparse.ArgumentTypeError("--repeat must be >= 1")
+    return n
+
+
+def run_attempt(token, cfg, sc, attempt, judge):
+    """Run one scenario once in its own session and return the scored result dict."""
+    t0 = time.time()
+    sid = None
+    try:
+        sid = create_session(token, cfg)
+        prompts = sc["prompt"]
+        if isinstance(prompts, str):
+            prompts = [prompts]
+        # Send all turns; score only the final response
+        response = ""
+        for seq, msg in enumerate(prompts, 1):
+            response = send_message(token, sid, msg, seq)
+        err = None
+    except HTTPError as e:
+        response, err = "", str(e)
+    except Exception as e:  # noqa: BLE001
+        response, err = "", f"{type(e).__name__}: {e}"
+    finally:
+        if sid:
+            end_session(token, sid)
+    latency = round(time.time() - t0, 2)
+
+    if err:
+        passed, checks = False, [("error", err, False)]
+    else:
+        passed, checks = score(sc, response)
+
+    judged = judge_faithfulness(sc, response) if (judge and not err) else None
+    return {
+        "id": sc["id"], "category": sc["category"], "prompt": sc["prompt"],
+        "attempt": attempt,
+        "response": response, "error": err, "passed": passed,
+        "checks": checks, "latency_s": latency, "judge": judged,
+    }
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--judge", action="store_true", help="run LLM-as-judge faithfulness pass")
     ap.add_argument("--only", help="run a single scenario id")
     ap.add_argument("--category", help="run only scenarios in this category (e.g. security, multi-turn)")
+    ap.add_argument("--repeat", type=parse_repeat, default=1,
+                    help="run each scenario N times (separate sessions) to measure flakiness")
     ap.add_argument("--label", default="", help="tag this run (e.g. agent version) in history")
     ap.add_argument("--scenarios", default=os.path.join(os.path.dirname(__file__), "scenarios.json"))
     args = ap.parse_args()
@@ -318,48 +368,17 @@ def main():
 
     results = []
     for sc in scenarios:
-        t0 = time.time()
-        sid = None
-        try:
-            sid = create_session(token, cfg)
-            prompts = sc["prompt"]
-            if isinstance(prompts, str):
-                prompts = [prompts]
-            # Send all turns; score only the final response
-            response = ""
-            for seq, msg in enumerate(prompts, 1):
-                response = send_message(token, sid, msg, seq)
-            err = None
-        except HTTPError as e:
-            response, err = "", str(e)
-        except Exception as e:  # noqa: BLE001
-            response, err = "", f"{type(e).__name__}: {e}"
-        finally:
-            if sid:
-                end_session(token, sid)
-        latency = round(time.time() - t0, 2)
-
-        if err:
-            passed, checks = False, [("error", err, False)]
-        else:
-            passed, checks = score(sc, response)
-
-        judged = judge_faithfulness(sc, response) if (args.judge and not err) else None
-
-        results.append({
-            "id": sc["id"], "category": sc["category"], "prompt": sc["prompt"],
-            "response": response, "error": err, "passed": passed,
-            "checks": checks, "latency_s": latency, "judge": judged,
-        })
-        mark = "PASS" if passed else "FAIL"
-        extra = ""
-        if judged:
-            extra = f"  [judge:{judged[0]}]"
-        print(f"[{mark}] {sc['id']:32s} {latency:5.2f}s{extra}")
-        if not passed:
-            for kind, needle, ok in checks:
-                if not ok:
-                    print(f"        ✗ {kind}: {needle!r}")
+        for attempt in range(1, args.repeat + 1):
+            r = run_attempt(token, cfg, sc, attempt, args.judge)
+            results.append(r)
+            mark = "PASS" if r["passed"] else "FAIL"
+            extra = f"  [judge:{r['judge'][0]}]" if r["judge"] else ""
+            tag = f"  attempt {attempt}/{args.repeat}" if args.repeat > 1 else ""
+            print(f"[{mark}] {sc['id']:32s} {r['latency_s']:5.2f}s{tag}{extra}")
+            if not r["passed"]:
+                for kind, needle, ok in r["checks"]:
+                    if not ok:
+                        print(f"        ✗ {kind}: {needle!r}")
 
     write_reports(results, args.judge)
     kpis = compute_kpis(results, args.judge)
@@ -405,6 +424,8 @@ def compute_kpis(results, judged_run):
         "avg_latency_s": avg_lat,
         "max_latency_s": round(max((r["latency_s"] for r in results), default=0), 2),
         "by_category": {c: {"pass": p, "total": t} for c, (p, t) in by_cat.items()},
+        "repeat": max((t for _, t in scenario_rates(results).values()), default=1),
+        "flaky_count": len(flaky_ids(results)),
     }
 
 
@@ -462,10 +483,20 @@ def write_reports(results, judged_run):
     ]
     for c, (p, tot) in sorted(by_cat.items()):
         lines.append(f"- {c}: {p}/{tot}")
+    rates = scenario_rates(results)
+    flaky = flaky_ids(results)
+    if any(t > 1 for _, t in rates.values()):
+        lines += ["", "## Flaky scenarios", ""]
+        if flaky:
+            lines += [f"- {sid} ({rates[sid][0]}/{rates[sid][1]})" for sid in flaky]
+        else:
+            lines.append("- none")
     lines += ["", "## Scenarios", ""]
     for r in results:
         mark = "PASS" if r["passed"] else "FAIL"
-        lines.append(f"### [{mark}] {r['id']}  ({r['latency_s']}s)")
+        k, n = rates[r["id"]]
+        rate = f"  [{k}/{n} attempts passed, attempt {r.get('attempt', 1)}]" if n > 1 else ""
+        lines.append(f"### [{mark}] {r['id']}  ({r['latency_s']}s){rate}")
         lines.append(f"**Prompt:** {r['prompt']}  ")
         if r["error"]:
             lines.append(f"**Error:** `{r['error']}`  ")
