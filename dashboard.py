@@ -17,6 +17,8 @@ import html
 import json
 import os
 
+from run_eval import scenario_rates  # single definition of the pass-rate logic
+
 HERE = os.path.dirname(__file__)
 
 
@@ -75,10 +77,23 @@ def trend_block(title, values):
 
 def scenario_rows(latest):
     out = []
+    rates = scenario_rates(latest)
+    seen = set()
     for r in latest:
-        passed = r.get("passed")
-        mark = "PASS" if passed else "FAIL"
-        cls = "ok" if passed else "bad"
+        if r["id"] in seen:          # repeated attempts collapse to one row
+            continue
+        seen.add(r["id"])
+        k, n = rates[r["id"]]
+        attempts = [x for x in latest if x["id"] == r["id"]]
+        r = attempts[-1]             # show the last attempt's response/judge
+        if n > 1 and 0 < k < n:
+            mark, cls = f"FLAKY {k}/{n}", "bad"
+        elif n > 1:
+            mark = ("PASS" if k == n else "FAIL") + f" {k}/{n}"
+            cls = "ok" if k == n else "bad"
+        else:
+            mark = "PASS" if r.get("passed") else "FAIL"
+            cls = "ok" if r.get("passed") else "bad"
         judge = r.get("judge")
         jtxt = ""
         if judge:
@@ -113,10 +128,15 @@ def build():
                      if last.get("faithful_rate") is not None else "run with --judge")
         lat = f'{last["avg_latency_s"]}s'
         lat_sub = f'max {last["max_latency_s"]}s'
+        fc = last.get("flaky_count")
+        flaky = "n/a" if fc is None else str(fc)
+        flaky_sub = ("run with --repeat N" if fc is None
+                     else f"over {last.get('repeat', 1)} attempts each")
         run_label = last.get("label") or "(unlabeled)"
         run_ts = last.get("ts", "")
     else:
         acc = acc_sub = defl = faith = faith_sub = lat = lat_sub = "—"
+        flaky, flaky_sub = "n/a", "run with --repeat N"
         run_label = run_ts = "no runs yet"
 
     acc_series = [h["accuracy_rate"] for h in history]
@@ -128,6 +148,7 @@ def build():
         kpi_card("Accuracy", acc, acc_sub),
         kpi_card("Faithfulness", faith, faith_sub),
         kpi_card("Avg latency", lat, lat_sub),
+        kpi_card("Flaky scenarios", flaky, flaky_sub),
     ])
 
     trends = "".join([
