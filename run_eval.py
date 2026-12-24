@@ -15,13 +15,17 @@ this repo:
     NTO_AGENT_ID       BotDefinition Id, e.g. 0Xx...
     NTO_MY_DOMAIN      e.g. https://<mydomain>.my.salesforce.com
 
-Optional (enables the LLM-as-judge faithfulness pass):
-    ANTHROPIC_API_KEY  if set and --judge is passed, uses Claude to grade faithfulness
+Optional (enables the LLM-as-judge faithfulness pass; needs `pip install anthropic`):
+    ANTHROPIC_API_KEY   key for the judge (or JUDGE_KEY_CMD: a command printing it)
+    ANTHROPIC_BASE_URL  optional proxy/gateway
+    NTO_JUDGE_MODEL     optional model override
 
 Usage:
-    export NTO_CLIENT_SECRET='...'   # in your shell, once
+    set -a; source .env; set +a            # load credentials (see .env.example)
     python3 run_eval.py                    # deterministic scoring only
     python3 run_eval.py --judge            # also run LLM-as-judge
+    python3 run_eval.py --repeat 5         # each scenario 5 times; reports flaky ones
+    python3 run_eval.py --judge --repeat 5 --label v1-baseline
     python3 run_eval.py --only order-1002-null-delivery
 """
 import argparse
