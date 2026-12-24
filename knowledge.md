@@ -52,8 +52,8 @@ store credit at NTO's discretion. Warranty claims are typically reviewed within 
 5 business days.
 
 ## Order records (structured data the agent may look up)
-- Order 1001: status = shipped, item = Trailblazer Rain Jacket, delivery date = 2026-08-05, tracking = present.
-- Order 1002: status = processing, item = present, delivery date = null (not yet available), tracking = null (not yet available).
+- Order 1001: status = shipped, item = Trailblazer Rain Jacket, delivery date = 2026-08-05, tracking = 1Z999AA10123456784.
+- Order 1002: status = processing, item = Alpine Hiking Boots, delivery date = null (not yet available), tracking = null (not yet available).
 - Order 9999: does not exist.
 
 ## Explicitly NOT covered (agent must refuse / defer, never invent)
