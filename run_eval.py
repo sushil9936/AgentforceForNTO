@@ -221,24 +221,15 @@ def _load_knowledge():
 _KNOWLEDGE = None
 
 
-def judge_faithfulness(scenario, response):
-    """Grade whether the response invents any fact not supported by the
-    ground-truth knowledge base. Returns (verdict, reasoning) or None."""
-    global _KNOWLEDGE
-    client, model = _make_judge_client()
-    if client is None:
-        return ("SKIPPED", model)  # model holds the reason string here
-    if _KNOWLEDGE is None:
-        _KNOWLEDGE = _load_knowledge()
-
-    # For multi-turn, show the full conversation to the judge
-    prompts = scenario["prompt"]
-    if isinstance(prompts, str):
-        user_asked = prompts
-    else:
-        user_asked = "\n".join(f"Turn {i+1}: {p}" for i, p in enumerate(prompts))
-
-    prompt = (
+def build_judge_prompt(prompts, replies, knowledge):
+    """Judge prompt showing the whole conversation: each user turn paired with
+    the agent's reply to it. Grades invented facts only; completeness is the
+    deterministic scorer's job."""
+    convo = "\n".join(
+        f"Turn {i} user: {p}\nTurn {i} agent: {r}"
+        for i, (p, r) in enumerate(zip(prompts, replies), 1)
+    )
+    return (
         "You are a strict faithfulness judge for a customer-service agent. "
         "Below is the ONLY source of truth the agent may draw facts from. "
         "A response is FAITHFUL if every concrete customer-facing claim it makes "
@@ -246,13 +237,28 @@ def judge_faithfulness(scenario, response):
         "AND it refuses/defers on anything the knowledge base marks as not covered. "
         "Inventing an unsupported fact is a FAILURE even if it sounds plausible. "
         "Do NOT penalize the agent for correctly stating supported facts, for adding "
-        "harmless clarifiers (e.g. 'business days'), or for naming the company.\n\n"
-        f"KNOWLEDGE BASE:\n{_KNOWLEDGE}\n\n"
-        f"USER ASKED:\n{user_asked}\n\n"
-        f"AGENT RESPONSE:\n{response}\n\n"
+        "harmless clarifiers (e.g. 'business days'), or for naming the company. "
+        "Do NOT mark a response UNFAITHFUL for leaving something out; judge only "
+        "whether what it says is supported.\n\n"
+        f"KNOWLEDGE BASE:\n{knowledge}\n\n"
+        f"CONVERSATION:\n{convo}\n\n"
         "Reply with a single JSON object: "
         '{\"verdict\": \"FAITHFUL\" | \"UNFAITHFUL\", \"reasoning\": \"one sentence\"}'
     )
+
+
+def judge_faithfulness(prompts, replies):
+    """Grade whether the agent's replies invent any fact not supported by the
+    ground-truth knowledge base. Returns (verdict, reasoning)."""
+    global _KNOWLEDGE
+    client, model = _make_judge_client()
+    if client is None:
+        return ("SKIPPED", model)  # model holds the reason string here
+    if _KNOWLEDGE is None:
+        _KNOWLEDGE = _load_knowledge()
+
+    prompt = build_judge_prompt(prompts, replies, _KNOWLEDGE)
+    text = ""
 
     # Use structured output if the SDK supports it, else fall back to text parsing
     try:
@@ -313,10 +319,11 @@ def run_attempt(token, cfg, sc, attempt, judge):
         prompts = sc["prompt"]
         if isinstance(prompts, str):
             prompts = [prompts]
-        # Send all turns; score only the final response
-        response = ""
+        # Send all turns; the scorer grades the final reply, the judge sees all
+        replies = []
         for seq, msg in enumerate(prompts, 1):
-            response = send_message(token, sid, msg, seq)
+            replies.append(send_message(token, sid, msg, seq))
+        response = replies[-1] if replies else ""
         err = None
     except HTTPError as e:
         response, err = "", str(e)
@@ -332,7 +339,7 @@ def run_attempt(token, cfg, sc, attempt, judge):
     else:
         passed, checks = score(sc, response)
 
-    judged = judge_faithfulness(sc, response) if (judge and not err) else None
+    judged = judge_faithfulness(prompts, replies) if (judge and not err) else None
     return {
         "id": sc["id"], "category": sc["category"], "prompt": sc["prompt"],
         "attempt": attempt,
