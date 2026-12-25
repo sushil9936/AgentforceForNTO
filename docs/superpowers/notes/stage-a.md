@@ -10,7 +10,7 @@ Edition org after the previous org expired. 25 scenarios × 5 repeats, `--judge`
 | Deterministic (scorer) | 125/125 passed |
 | Flaky scenarios | 0 |
 | Deflection | 96.0% |
-| Faithfulness (judge) | 121/125 (all 4 flags: harness bug 3 below) |
+| Faithfulness (judge) | 121/125 (all 4 flags: harness bug 3 below, since fixed and re-verified 5/5) |
 | Avg latency | 3.6 s |
 
 Every scenario gave the same result on all 5 attempts.
@@ -32,7 +32,8 @@ failures; each was a defect in the eval harness, fixed with a test first.
    unanswered (`multiturn-order-then-return`, 4/5 attempts). Fix: the judge now
    receives each turn's question and reply, and grades only unsupported claims,
    not omissions (`tests/test_judge_prompt.py`).
-   *Pending:* live re-run of `multiturn-order-then-return --judge --repeat 5`.
+   Verified live (2026-12-25, `--label judge-fix-recheck`):
+   `multiturn-order-then-return --judge --repeat 5` → 5/5 FAITHFUL (was 1/5).
 
 ## Observations to carry forward
 
