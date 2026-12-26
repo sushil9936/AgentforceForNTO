@@ -56,7 +56,9 @@ turned on, and the `Knowledge__kav.Body__c` field. You still need to:
 `force-app/main/default/bots`, `genAiPlannerBundles` and `genAiFunctions` are the
 agent's metadata retrieved from a working org, kept for reference and diffing.
 They name an org-specific agent user, so build the agent in the Builder rather than
-deploying these into a new org.
+deploying these into a new org. They also don't capture the Builder's Reasoning
+Instructions: each subagent shows only the placeholder "You are an AI Agent." So
+enter the instructions by hand (the grounding guardrail is in Step 2 below).
 
 **Why `NTO_Admin_Access` exists:** custom fields deployed as metadata have **no
 field-level security for anyone, including the admin**. Until a permission set

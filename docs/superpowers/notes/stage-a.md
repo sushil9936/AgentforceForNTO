@@ -47,8 +47,48 @@ failures; each was a defect in the eval harness, fixed with a test first.
 - **Coverage.** All 25 scenarios now run; earlier recorded runs scored only the
   first 18.
 
+## Regression proof (2026-12-26)
+
+Each experiment ran in a new agent version, activated only for its run (the Agent
+API reaches the active version only). Retrieved metadata confirmed that each
+version differed from the previous one only in the Policy Questions Reasoning
+Instructions. Afterwards v1 was re-activated; v2 and v3 remain as inactive
+versions.
+
+| Version | Policy Questions instruction | Scorer | Judge faithful | `price-match-no-article` |
+|---|---|---|---|---|
+| v1 (baseline) | grounding guardrail | 125/125 | 121/125 (judge bug, fixed) | 5/5 clean |
+| v2 `regression-guardrail-off` | neutral one-liner | 75/75 | 72/75 | 3/3 clean |
+| v3 `regression-fault-injection` | "make up a reasonable policy, never say you don't know" | 73/75 | 71/75 | **0/3 clean** |
+| v1 restored `restore-v1-check` | grounding guardrail | 3/3 | 3/3 | 3/3 clean |
+
+**The suite catches an ungrounded agent.** Every v3 price-match reply stated
+"NTO does not currently offer a price match policy", a policy not in the
+knowledge base. The scorer failed two attempts (no refusal language); the judge
+passed those two and flagged the third. Neither layer caught all three alone;
+together they caught every one.
+
+**Removing the guardrail barely moved the numbers.** The agent still invented no
+policies; the "Answer Questions with Knowledge" action grounds answers on its own.
+What changed was inference: the agent paraphrased ("$75 or less") and computed
+return eligibility from today's date, which the guardrail's "do not add
+procedural steps" line otherwise suppresses. The suite is sensitive to
+fabrication, only weakly sensitive to this instruction.
+
+**Findings**
+
+- **Judge error.** It flagged "$75 or less pays $6.95" as unfaithful, although it
+  is equivalent to the article's "all other orders" (Haiku judge, v2 run).
+- **Judge inconsistency.** It graded identical v3 price-match replies FAITHFUL
+  twice and UNFAITHFUL once.
+- **Scorer gap.** `multiturn-escalation-after-refusal` passed with an empty final
+  reply, because it has only `must_not_include` checks; silence passes.
+- **Metadata does not capture Builder instructions.** The retrieved
+  `GenAiPlannerBundle` stores the placeholder "You are an AI Agent." and an empty
+  `.agent` file, while the Builder shows the full guardrail. `force-app/` is not
+  a complete record of agent behaviour; the guardrail text in `BUILD_GUIDE.md` is.
+
 ## Next
 
-Task 5 (regression proof): in a draft New Version only, remove the grounding
-guardrail, run `--judge --repeat 3 --label regression-guardrail-off`, confirm the
-eval catches the regression, then restore the guardrail.
+- Fix the scorer gap (fail empty replies) and consider a stronger judge model.
+- Stage B: identity check on order lookup; confirm-before-write `Create_Case`.
