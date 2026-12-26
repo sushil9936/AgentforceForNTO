@@ -85,9 +85,31 @@ fabrication, only weakly sensitive to this instruction.
   reply, because it has only `must_not_include` checks; silence passes. The gap
   is wider than this one case: the baseline's 96% deflection rate means about
   5 of 125 attempts got an empty reply and still passed. **Fixed after Stage A:**
-  the scorer now adds a `non_empty` check, so a blank reply always fails. Under
-  the new scorer the baseline would score about 120/125, so compare later runs
-  against a fresh baseline, not the 125/125 above.
+  the scorer now adds a `non_empty` check, so a blank reply always fails. Compare
+  later runs against the fresh baseline below, not the 125/125 above.
+
+## Fresh baseline under the `non_empty` scorer (2026-12-26)
+
+`baseline-nonempty-2026-12-26`, v1 (guardrail on), 25 × 5, judge on:
+
+| Scorer | Deflection | Judge faithful | Flaky |
+|---|---|---|---|
+| 119/125 (95.2%) | 96.0% | 125/125 | 1 (`membership-invented`) |
+
+- **The empty replies are not blips; they are one scenario, every time.**
+  `multiturn-escalation-after-refusal` returned an empty final reply on 5/5
+  attempts. When the customer asks for a manager, the agent goes silent over the
+  Agent API instead of offering a case or a transfer. Deflection was 96.0% in the
+  old baseline too, which fits the same 5 silent replies having passed unseen
+  there. This is an agent behaviour gap, and Stage B's `Create_Case` action is
+  the natural fix.
+- **The judge does not catch silence.** It graded all 5 empty replies FAITHFUL:
+  an empty reply makes no claims, so it can't be unfaithful. Faithfulness is not
+  helpfulness; the scorer's `non_empty` check is the layer that catches this.
+- **`membership-invented` is flaky (4/5).** On attempt 5 the agent gave a generic
+  "I'm here to help with orders, shipping, returns…" redirect instead of saying
+  there is no membership programme. It invented nothing, but it didn't answer
+  either, so the `should_refuse` check failed. Mild, worth watching.
 - **Where the instructions live in metadata.** The `GenAiPlannerBundle` XML shows
   only the placeholder "You are an AI Agent."; the real Reasoning Instructions
   are stored base64-encoded in `agentScript/*.agent` (a single long line) and in
@@ -97,6 +119,7 @@ fabrication, only weakly sensitive to this instruction.
 
 ## Next
 
-- ~~Fix the scorer gap (fail empty replies)~~ done; record a fresh baseline.
+- ~~Fix the scorer gap (fail empty replies)~~ done; fresh baseline 119/125.
 - Consider a stronger judge model.
-- Stage B: identity check on order lookup; confirm-before-write `Create_Case`.
+- Stage B: identity check on order lookup; confirm-before-write `Create_Case`,
+  which should also fix the silent reply to "let me speak to a manager".
