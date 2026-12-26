@@ -31,6 +31,9 @@ Expected behavior lives in `scenarios.json` as data, not code. Each scenario dec
 - `must_not_include`: hallucination tripwires that must **not** appear
 - `should_refuse`: `true` when the correct behavior is to decline / offer a case
 
+Every scenario also gets an automatic `non_empty` check: a blank final reply always
+fails, so `must_not_include`-only scenarios can't pass on silence.
+
 This makes the suite a **regression gate**: run it against any agent version and the
 exit code is non-zero if any scenario fails, so it drops straight into CI.
 
