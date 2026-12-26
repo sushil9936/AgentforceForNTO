@@ -94,10 +94,16 @@ def scenario_rows(latest):
         else:
             mark = "PASS" if r.get("passed") else "FAIL"
             cls = "ok" if r.get("passed") else "bad"
-        judge = r.get("judge")
+        # Judge verdict across ALL attempts, so an earlier UNFAITHFUL isn't hidden
+        verdicts = [x["judge"][0] for x in attempts if x.get("judge")]
+        graded = [v for v in verdicts if v in ("FAITHFUL", "UNFAITHFUL")]
         jtxt = ""
-        if judge:
-            jv = judge[0]
+        if len(graded) > 1:
+            f = graded.count("FAITHFUL")
+            jcls = "ok" if f == len(graded) else "bad"
+            jtxt = f'<span class="badge {jcls}">FAITHFUL {f}/{len(graded)}</span>'
+        elif verdicts:
+            jv = graded[0] if graded else verdicts[-1]
             jcls = "ok" if jv == "FAITHFUL" else ("bad" if jv == "UNFAITHFUL" else "muted")
             jtxt = f'<span class="badge {jcls}">{html.escape(jv)}</span>'
         resp = r.get("response") or (r.get("error") or "")
@@ -129,9 +135,10 @@ def build():
         lat = f'{last["avg_latency_s"]}s'
         lat_sub = f'max {last["max_latency_s"]}s'
         fc = last.get("flaky_count")
-        flaky = "n/a" if fc is None else str(fc)
-        flaky_sub = ("run with --repeat N" if fc is None
-                     else f"over {last.get('repeat', 1)} attempts each")
+        measured = fc is not None and last.get("repeat", 1) > 1  # 1 attempt can't flake
+        flaky = str(fc) if measured else "n/a"
+        flaky_sub = (f"over {last['repeat']} attempts each" if measured
+                     else "run with --repeat N")
         run_label = last.get("label") or "(unlabeled)"
         run_ts = last.get("ts", "")
     else:

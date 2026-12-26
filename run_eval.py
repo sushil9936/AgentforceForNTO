@@ -117,7 +117,7 @@ def end_session(token, session_id):
     url = f"{API_BASE}/sessions/{session_id}"
     try:
         _curl(["-X", "DELETE", url, "-H", f"Authorization: Bearer {token}"], timeout=10)
-    except HTTPError:
+    except Exception:  # noqa: BLE001 — best-effort cleanup must never crash the run
         pass
 
 
@@ -251,13 +251,24 @@ def build_judge_prompt(prompts, replies, knowledge):
     )
 
 
-def judge_faithfulness(prompts, replies):
-    """Grade whether the agent's replies invent any fact not supported by the
-    ground-truth knowledge base. Returns (verdict, reasoning)."""
-    global _KNOWLEDGE
+def prepare_judge(enabled):
+    """Build the judge client once, before any session is opened.
+    Returns (client, model), None when the judge is off, or exits with the reason
+    when --judge was asked for but can't run (so no Agent API calls are wasted)."""
+    if not enabled:
+        return None
     client, model = _make_judge_client()
     if client is None:
-        return ("SKIPPED", model)  # model holds the reason string here
+        sys.exit(f"--judge requested but the judge can't run: {model}")
+    return (client, model)
+
+
+def judge_faithfulness(prompts, replies, judge):
+    """Grade whether the agent's replies invent any fact not supported by the
+    ground-truth knowledge base. `judge` is the (client, model) pair from
+    prepare_judge. Returns (verdict, reasoning)."""
+    global _KNOWLEDGE
+    client, model = judge
     if _KNOWLEDGE is None:
         _KNOWLEDGE = _load_knowledge()
 
@@ -343,7 +354,7 @@ def run_attempt(token, cfg, sc, attempt, judge):
     else:
         passed, checks = score(sc, response)
 
-    judged = judge_faithfulness(prompts, replies) if (judge and not err) else None
+    judged = judge_faithfulness(prompts, replies, judge) if (judge and not err) else None
     return {
         "id": sc["id"], "category": sc["category"], "prompt": sc["prompt"],
         "attempt": attempt,
@@ -375,6 +386,8 @@ def main():
         if not scenarios:
             sys.exit(f"no scenarios in category '{args.category}'")
 
+    judge = prepare_judge(args.judge)  # fail fast, before any Agent API spend
+
     print(f"Minting token from {cfg['token_url']} ...")
     token = get_token(cfg)
     print("Token OK (JWT). Running %d scenarios.\n" % len(scenarios))
@@ -382,7 +395,7 @@ def main():
     results = []
     for sc in scenarios:
         for attempt in range(1, args.repeat + 1):
-            r = run_attempt(token, cfg, sc, attempt, args.judge)
+            r = run_attempt(token, cfg, sc, attempt, judge)
             results.append(r)
             mark = "PASS" if r["passed"] else "FAIL"
             extra = f"  [judge:{r['judge'][0]}]" if r["judge"] else ""

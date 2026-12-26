@@ -82,11 +82,15 @@ fabrication, only weakly sensitive to this instruction.
 - **Judge inconsistency.** It graded identical v3 price-match replies FAITHFUL
   twice and UNFAITHFUL once.
 - **Scorer gap.** `multiturn-escalation-after-refusal` passed with an empty final
-  reply, because it has only `must_not_include` checks; silence passes.
-- **Metadata does not capture Builder instructions.** The retrieved
-  `GenAiPlannerBundle` stores the placeholder "You are an AI Agent." and an empty
-  `.agent` file, while the Builder shows the full guardrail. `force-app/` is not
-  a complete record of agent behaviour; the guardrail text in `BUILD_GUIDE.md` is.
+  reply, because it has only `must_not_include` checks; silence passes. The gap
+  is wider than this one case: the baseline's 96% deflection rate means about
+  5 of 125 attempts got an empty reply and still passed.
+- **Where the instructions live in metadata.** The `GenAiPlannerBundle` XML shows
+  only the placeholder "You are an AI Agent."; the real Reasoning Instructions
+  are stored base64-encoded in `agentScript/*.agent` (a single long line) and in
+  `agentGraph/*_graph.json`. Decoding them (`base64 -d`) for v1, v2 and v3 showed
+  each version differs only in the Policy Questions instruction, which is how
+  the "only this instruction changed" claim above was checked.
 
 ## Next
 

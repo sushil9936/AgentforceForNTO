@@ -74,8 +74,8 @@ The judge needs the `anthropic` Python SDK and a key:
 | `ANTHROPIC_BASE_URL` | Optional proxy/gateway URL. |
 | `NTO_JUDGE_MODEL` | Optional model override. |
 
-If the SDK or key is missing, the run still completes and every judge verdict shows
-`SKIPPED` with the reason.
+If the SDK or key is missing, `--judge` stops the run with the reason before any
+Agent API call, so no agent sessions are spent on a run that can't be graded.
 
 ## Two scoring layers
 
