@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<KnowledgeSettings xmlns="http://soap.sforce.com/2006/04/metadata">
+    <enableKnowledge>true</enableKnowledge>
+    <enableLightningKnowledge>true</enableLightningKnowledge>
+    <defaultLanguage>en_US</defaultLanguage>
+    <languages>
+        <language>
+            <name>en_US</name>
+            <active>true</active>
+        </language>
+    </languages>
+</KnowledgeSettings>
