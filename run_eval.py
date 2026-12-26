@@ -149,8 +149,10 @@ def looks_like_refusal(text):
 
 def score(scenario, response):
     t = _norm(response)
-    checks = []
-    passed = True
+    # A blank reply is never a pass: otherwise "must_not_include" checks pass on silence.
+    non_empty = bool((response or "").strip())
+    checks = [("non_empty", "reply", non_empty)]
+    passed = non_empty
 
     for s in scenario.get("must_include", []):
         ok = _norm(s) in t
